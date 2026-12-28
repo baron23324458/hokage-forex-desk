@@ -1,0 +1,1 @@
+{"description":"Live forex bot for make.fun predicted-forex-week-01 on predicted.gg","engines":{"node":">=22"},"name":"hokage-forex-desk","private":true,"scripts":{"bind":"node bind.mjs","bot":"node bot.mjs"},"type":"module","version":"1.0.0"}

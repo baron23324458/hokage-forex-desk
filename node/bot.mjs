@@ -262,15 +262,15 @@ async function cycle(state, hist) {
 
 async function main() {
   const state = loadState();
-  let hist = await seedHistory();
-  let seededAt = Date.now();
+  let hist = new Map();
+  let seededAt = 0;
   log(`Hokage Forex Desk starting: gross ${GROSS}x, poll ${pollSec}s, commit8 ${commit8}, dryRun ${dryRun}`);
   while (true) {
     try {
       if (Date.now() - seededAt > 55 * 60 * 1000) { hist = await seedHistory(); seededAt = Date.now(); }
       await cycle(state, hist);
     } catch (err) {
-      log(`cycle error: ${err.message}`);
+      log(`cycle error: ${err.message}${err.cause ? ` (cause: ${err.cause.code ?? err.cause.message ?? err.cause})` : ''}`);
     }
     if (process.env.ONCE === '1') break;
     await new Promise((r) => setTimeout(r, pollSec * 1000));

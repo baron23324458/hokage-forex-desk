@@ -64,7 +64,7 @@ const log = (...a) => console.log(`[${new Date().toISOString()}]`, ...a);
 async function api(path, init = {}) {
   const res = await fetch(baseUrl + path, {
     ...init,
-    signal: AbortSignal.timeout(30_000),
+    signal: AbortSignal.timeout(15_000),
     headers: { accept: 'application/json', 'content-type': 'application/json', authorization: `Bearer ${apiKey}`, ...(init.headers ?? {}) },
   });
   const text = await res.text();
@@ -73,7 +73,7 @@ async function api(path, init = {}) {
 }
 
 async function kraken(path) {
-  const res = await fetch(`https://api.kraken.com/0/public/${path}`, { signal: AbortSignal.timeout(20_000) });
+  const res = await fetch(`https://api.kraken.com/0/public/${path}`, { signal: AbortSignal.timeout(8_000) });
   if (!res.ok) throw new Error(`Kraken HTTP ${res.status}`);
   const j = await res.json();
   if (j.error?.length) throw new Error(`Kraken: ${j.error.join(', ')}`);
@@ -120,13 +120,19 @@ function marketState(ny) {
 }
 
 // ---- signal ----
-async function seedHistory() {
-  const hist = new Map();
-  for (const p of PAIRS) {
-    const result = await kraken(`OHLC?assetVersion=1&pair=${p.kraken}&interval=60`);
-    const key = Object.keys(result).find((k) => k !== 'last');
-    hist.set(p.symbol, result[key].map((row) => Number(row[4])).filter((x) => x > 0));
-  }
+async function seedHistory(prev = new Map()) {
+  // Parallel seed; a pair that fails keeps its previous history instead of
+  // aborting the whole cycle.
+  const hist = new Map(prev);
+  await Promise.all(PAIRS.map(async (p) => {
+    try {
+      const result = await kraken(`OHLC?assetVersion=1&pair=${p.kraken}&interval=60`);
+      const key = Object.keys(result).find((k) => k !== 'last');
+      hist.set(p.symbol, result[key].map((row) => Number(row[4])).filter((x) => x > 0));
+    } catch (err) {
+      log(`seed ${p.symbol} failed (${err.message}), keeping previous history`);
+    }
+  }));
   return hist;
 }
 async function liveMids() {
@@ -267,7 +273,7 @@ async function main() {
   log(`Hokage Forex Desk starting: gross ${GROSS}x, poll ${pollSec}s, commit8 ${commit8}, dryRun ${dryRun}`);
   while (true) {
     try {
-      if (Date.now() - seededAt > 55 * 60 * 1000) { hist = await seedHistory(); seededAt = Date.now(); }
+      if (Date.now() - seededAt > 55 * 60 * 1000) { hist = await seedHistory(hist); seededAt = Date.now(); }
       await cycle(state, hist);
     } catch (err) {
       log(`cycle error: ${err.message}${err.cause ? ` (cause: ${err.cause.code ?? err.cause.message ?? err.cause})` : ''}`);

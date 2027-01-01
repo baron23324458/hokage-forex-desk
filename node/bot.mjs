@@ -40,13 +40,13 @@ const PAIRS = [
   { symbol: 'USD-CHF.MASSIVE_FX', kraken: 'USDCHF', carry: +0.30 },
   { symbol: 'EUR-GBP.MASSIVE_FX', kraken: 'EURGBP', carry: -0.20 },
 ];
-const GROSS = Number(process.env.GROSS ?? 4.2);
-const PER_PAIR_CAP = 1.15;          // max |notional| per pair, fraction of equity
+const GROSS = Number(process.env.GROSS ?? 5.0);
+const PER_PAIR_CAP = 2.6;          // max |notional| per pair, fraction of equity
 const ORDER_CHUNK = 0.22;           // max order size, fraction of equity (venue cap is 0.25)
-const REBALANCE_BAND = 0.06;        // ignore target deltas below this fraction of equity
-const MIN_SIGNAL = 0.15;
-const LOCK1 = 0.010, LOCK2 = 0.018; // split gain: cut to 25% gross, then flat
-const STOP1 = -0.008, STOP2 = -0.014; // split loss: halve, then flat for the split
+const REBALANCE_BAND = 0.15;        // ignore target deltas below this fraction of equity
+const MIN_SIGNAL = 0.35;
+const LOCK1 = 0.008, LOCK2 = 0.015; // split gain: cut to 25% gross, then flat
+const STOP1 = -0.006, STOP2 = -0.010; // split loss: halve, then flat for the split
 const WEEKEND_GROSS_FRAC = 0.35;    // gross fraction held over the New Year weekend
 
 const baseUrl = (process.env.PREDICTED_API_URL || process.env.CT_API_URL || 'https://api.predicted.gg').replace(/\/+$/, '');
@@ -205,6 +205,11 @@ async function cycle(state, hist) {
     const { signal, dailyVol } = trendSignal(closes, p.carry);
     rows.push({ ...p, mid, signal, dailyVol, weight: Math.abs(signal) > MIN_SIGNAL ? Math.abs(signal) ** 1.5 / Math.max(dailyVol, 0.0015) : 0 });
   }
+  // V2 concentration: only the two strongest signals carry weight. The V1
+  // diversified book bled slowly with no path to the paid places; a
+  // tournament book needs concentrated variance plus lower churn.
+  const ranked = [...rows].sort((a, b) => Math.abs(b.signal) - Math.abs(a.signal));
+  for (const r of ranked.slice(2)) r.weight = 0;
   const wSum = rows.reduce((a, r) => a + r.weight, 0);
   const grossTarget = GROSS * grossFrac * equity;
 
@@ -227,7 +232,7 @@ async function cycle(state, hist) {
       exposure.set(base, (exposure.get(base) ?? 0) + r.target);
       exposure.set(quote, (exposure.get(quote) ?? 0) - r.target);
     }
-    const over = [...exposure.entries()].filter(([, v]) => Math.abs(v) > 1.6 * equity).map(([k]) => k);
+    const over = [...exposure.entries()].filter(([, v]) => Math.abs(v) > 2.8 * equity).map(([k]) => k);
     if (over.length === 0) break;
     for (const r of rows) {
       const [base, quote] = r.symbol.split('.')[0].split('-');
